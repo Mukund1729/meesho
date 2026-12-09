@@ -5,9 +5,11 @@ import { MappingsView } from './MappingsView.jsx';
 import { ReviewView } from './ReviewView.jsx';
 import { ResultsView } from './ResultsView.jsx';
 import { SettingsView } from './SettingsView.jsx';
+import { CouriersView } from './CouriersView.jsx';
 
 const NAV = [
   { id: 'dashboard', label: 'Desk' },
+  { id: 'couriers', label: 'Couriers' },
   { id: 'review', label: 'Review' },
   { id: 'results', label: 'Downloads' },
   { id: 'mappings', label: 'Mappings' },
@@ -60,6 +62,7 @@ export function Shell() {
       </aside>
       <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
         {state.view === 'dashboard' ? <Dashboard /> : null}
+        {state.view === 'couriers' ? <CouriersView /> : null}
         {state.view === 'review' ? <ReviewView /> : null}
         {state.view === 'results' ? <ResultsView /> : null}
         {state.view === 'mappings' ? <MappingsView /> : null}

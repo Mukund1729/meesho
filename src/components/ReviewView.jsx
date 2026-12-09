@@ -110,7 +110,7 @@ export function ReviewView() {
             disabled={state.phase === 'generating' || !job.readiness.ok}
             onClick={job.generate}
           >
-            Generate PDFs
+            Build print PDF
           </button>
         </div>
       </header>

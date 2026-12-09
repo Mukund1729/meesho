@@ -1,4 +1,5 @@
 import { PDFDocument } from 'pdf-lib';
+import { familyKey, parseSku } from '../sku/variants.js';
 
 export function pdfFileName(master, used) {
   let base = String(master || '')
@@ -44,13 +45,6 @@ export function partitionReady(groups, unidentified, pageCount) {
   return { ok: true, labels: indexes.length };
 }
 
-function orderedIndices(members, preserveOrder) {
-  const copy = [...members];
-  if (preserveOrder) copy.sort((a, b) => a.pageIndex - b.pageIndex);
-  else copy.sort((a, b) => a.sku.localeCompare(b.sku) || a.pageIndex - b.pageIndex);
-  return copy.map((member) => member.pageIndex);
-}
-
 function mergeApproved(groups) {
   const map = new Map();
   for (const group of groups) {
@@ -74,65 +68,112 @@ async function verifyCount(bytes, expected) {
   return doc.getPageCount() === expected;
 }
 
+function labelOrder(member) {
+  const parsed = parseSku(member.sku);
+  const article = parsed.baseTokens.filter((token) => !/^\d+$/.test(token)).join(' ');
+  const color = parsed.colors.join(' ');
+  const size = parsed.sizes.join(' ');
+  return {
+    pageIndex: member.pageIndex,
+    sku: member.sku,
+    family: familyKey(parsed),
+    color,
+    size,
+    masterName: [article, color, size].filter(Boolean).join(' ') || member.sku,
+  };
+}
+
+export function printPlan(groups, unidentified, preserveOrder = true) {
+  const labels = mergeApproved(groups).flatMap((group) => group.members.map(labelOrder));
+  labels.sort((a, b) => a.family.localeCompare(b.family)
+    || a.color.localeCompare(b.color)
+    || a.size.localeCompare(b.size)
+    || (preserveOrder ? a.pageIndex - b.pageIndex : a.sku.localeCompare(b.sku) || a.pageIndex - b.pageIndex));
+
+  const sections = [];
+  for (const label of labels) {
+    const previous = sections.at(-1);
+    const sameBlock = previous
+      && previous.family === label.family
+      && previous.color === label.color
+      && previous.size === label.size;
+    if (sameBlock) {
+      previous.indices.push(label.pageIndex);
+      if (label.masterName.length > previous.masterName.length) previous.masterName = label.masterName;
+    }
+    else {
+      sections.push({
+        masterName: label.masterName,
+        indices: [label.pageIndex],
+        family: label.family,
+        color: label.color,
+        size: label.size,
+      });
+    }
+  }
+  if (unidentified.length) {
+    sections.push({
+      masterName: 'Unidentified',
+      indices: unidentified.map((item) => item.pageIndex).sort((a, b) => a - b),
+      family: '\uffff',
+      color: '',
+      size: '',
+    });
+  }
+  let cursor = 1;
+  const withRanges = sections.map((section) => {
+    const startPage = cursor;
+    cursor += section.indices.length;
+    return { ...section, startPage, endPage: cursor - 1 };
+  });
+  return {
+    sections: withRanges,
+    indices: withRanges.flatMap((section) => section.indices),
+  };
+}
+
 export async function generateOutputs(sourceBytes, groups, unidentified, options = {}) {
   const preserveOrder = options.preserveOrder !== false;
   const src = await PDFDocument.load(sourceBytes, { ignoreEncryption: true, updateMetadata: false });
-  const files = [];
-  const used = new Set(['unidentified.pdf']);
-  const merged = mergeApproved(groups);
-  const total = merged.length + (unidentified.length ? 1 : 0);
+  const plan = printPlan(groups, unidentified, preserveOrder);
+  const name = 'labels-in-order.pdf';
+  options.onProgress?.({ current: 0, total: 1 });
+  if (!plan.indices.length) return { files: [], sections: [] };
 
-  for (const group of merged) {
-    const indices = orderedIndices(group.members, preserveOrder);
-    const name = pdfFileName(group.masterName, used);
-    try {
-      const bytes = await copyPages(src, indices);
-      files.push({
+  try {
+    const bytes = await copyPages(src, plan.indices);
+    const verified = await verifyCount(bytes, plan.indices.length);
+    options.onProgress?.({ current: 1, total: 1 });
+    return {
+      sections: plan.sections,
+      files: [{
         name,
-        masterName: group.masterName,
-        labels: indices.length,
-        pages: indices.length,
-        verified: await verifyCount(bytes, indices.length),
+        masterName: 'All products in order',
+        labels: plan.indices.length,
+        pages: plan.indices.length,
+        verified,
         bytes,
-      });
-    } catch (error) {
-      files.push({
+        sections: plan.sections.map((section) => ({
+          masterName: section.masterName,
+          labels: section.indices.length,
+          startPage: section.startPage,
+          endPage: section.endPage,
+        })),
+      }],
+    };
+  } catch (error) {
+    return {
+      sections: plan.sections,
+      files: [{
         name,
-        masterName: group.masterName,
-        labels: indices.length,
-        pages: indices.length,
+        masterName: 'All products in order',
+        labels: plan.indices.length,
+        pages: plan.indices.length,
         verified: false,
         error: error?.message || 'Could not copy these pages.',
         bytes: null,
-      });
-    }
-    options.onProgress?.({ current: files.length, total });
+        sections: [],
+      }],
+    };
   }
-
-  if (unidentified.length) {
-    const indices = unidentified.map((item) => item.pageIndex).sort((a, b) => a - b);
-    try {
-      const bytes = await copyPages(src, indices);
-      files.push({
-        name: 'Unidentified.pdf',
-        masterName: 'Unidentified',
-        labels: indices.length,
-        pages: indices.length,
-        verified: await verifyCount(bytes, indices.length),
-        bytes,
-      });
-    } catch (error) {
-      files.push({
-        name: 'Unidentified.pdf',
-        masterName: 'Unidentified',
-        labels: indices.length,
-        pages: indices.length,
-        verified: false,
-        error: error?.message || 'Could not copy unidentified pages.',
-        bytes: null,
-      });
-    }
-  }
-
-  return { files };
 }

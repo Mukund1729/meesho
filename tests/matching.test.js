@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extractSku } from '../src/lib/sku/extractor.js';
 import { clusterSkus, fuseSimilarity } from '../src/lib/sku/matcher.js';
+import { printPlan } from '../src/lib/pdf/generate.js';
 import { scoreToken, variantConflict, parseSku } from '../src/lib/sku/variants.js';
 import { levenshtein } from '../src/lib/sku/levenshtein.js';
 import { DEMO_SPECS } from '../src/lib/demo/demoSpecs.js';
@@ -120,7 +121,73 @@ describe('spelling and variant protection', () => {
     expect(levenshtein('BROWN', 'BRWN')).toBe(1);
     expect(levenshtein('FURR', 'FUR')).toBe(1);
     expect(scoreToken('FURR', 'FUR')).toBeGreaterThan(0.9);
-    expect(scoreToken('CUP', 'CAP')).toBe(0);
+    expect(scoreToken('FURR', 'FER')).toBeGreaterThan(0.9);
+    expect(scoreToken('FUR', 'FER')).toBeGreaterThan(0.9);
+    expect(scoreToken('CARPET', 'FURR')).toBe(0);
+  });
+
+  it('treats spacing and light or dark as the same colour', () => {
+    const result = clusterSkus(pagesFrom([
+      'BOW GREEN IND-4',
+      'BOWGREEN GREEN IND-4',
+      'BOW GREEN MINT IND-6',
+      'BOW PINK IND-4',
+      'FURR BROWN IND-3',
+      'FUR CREAM IND-3',
+      'FURR LIGHT BROWN IND-3',
+      'FURRBROWN BROWN IND-3',
+    ]));
+    const plan = printPlan(result.groups, result.unidentified);
+    expect(plan.sections.map((section) => section.masterName)).toEqual([
+      'BOW GREEN IND-4',
+      'BOW GREEN MINT IND-6',
+      'BOW PINK IND-4',
+      'FURR BROWN IND-3',
+      'FUR CREAM IND-3',
+    ]);
+    const green = result.groups.find((group) => group.masterName.includes('GREEN') && !group.masterName.includes('MINT') && group.members.some((member) => member.sku.includes('IND-4')));
+    expect(green.members.map((member) => member.sku).sort()).toEqual(['BOW GREEN IND-4', 'BOWGREEN GREEN IND-4']);
+    const brown = result.groups.find((group) => group.members.some((member) => member.sku.includes('LIGHT BROWN')));
+    expect(brown.members).toHaveLength(3);
+  });
+
+  it('prints every colour of an article in one block', () => {
+    const result = clusterSkus(pagesFrom([
+      'CARPET GREEN 101',
+      'CARPET PINK 102',
+      'CARPET GREAN 103',
+      'CARPET PINK 104',
+      'FURR RED 105',
+    ]));
+    const plan = printPlan(result.groups, result.unidentified);
+    expect(plan.sections.map((section) => section.masterName)).toEqual([
+      'CARPET GREEN',
+      'CARPET PINK',
+      'FURR RED',
+    ]);
+    expect(plan.indices).toEqual([0, 2, 1, 3, 4]);
+  });
+
+  it('keeps one product family together and prints its colours in order', () => {
+    const result = clusterSkus(pagesFrom([
+      'FURR BLACK 001',
+      'FER BLACK 002',
+      'FUR BROWN 003',
+      'CARPET PINK 004',
+      'FURR BROWN 005',
+    ]));
+    const black = result.groups.find((group) => group.masterName === 'FURR BLACK');
+    const brown = result.groups.find((group) => group.masterName === 'FURR BROWN');
+    expect(black.members.map((member) => member.sku).sort()).toEqual(['FER BLACK 002', 'FURR BLACK 001']);
+    expect(brown.members).toHaveLength(2);
+    expect(result.groups.find((group) => group.masterName === 'CARPET PINK').members).toHaveLength(1);
+    const plan = printPlan(result.groups, result.unidentified);
+    expect(plan.sections.map((section) => section.masterName)).toEqual([
+      'CARPET PINK',
+      'FURR BLACK',
+      'FURR BROWN',
+    ]);
+    expect(plan.indices).toEqual([3, 0, 1, 2, 4]);
   });
 
   it('groups the FURR BROWN spelling family and keeps the full spelling', () => {

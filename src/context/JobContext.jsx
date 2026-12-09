@@ -368,6 +368,7 @@ export function JobProvider({ children }) {
         verified: file.verified,
         error: file.error || '',
         url: file.bytes ? URL.createObjectURL(new Blob([file.bytes], { type: 'application/pdf' })) : '',
+        sections: file.sections || [],
       }));
       const zipUrl = URL.createObjectURL(zipBlob);
       try {

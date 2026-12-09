@@ -73,6 +73,14 @@ export function scoreToken(left, right) {
   if (left.replace(/\D/g, '') !== right.replace(/\D/g, '')) return 0;
   const shorter = left.length <= right.length ? left : right;
   const longer = left.length <= right.length ? right : left;
+  if (
+    shorter.length >= 3
+    && longer.length - shorter.length <= 2
+    && spellingKey(left).length >= 2
+    && spellingKey(left) === spellingKey(right)
+  ) {
+    return 0.96;
+  }
   if (shorter.length >= 3 && longer.length - shorter.length <= 2 && squeezeRepeats(left) === squeezeRepeats(right)) {
     return 0.96;
   }
@@ -86,6 +94,25 @@ export function scoreToken(left, right) {
 
 function squeezeRepeats(value) {
   return value.replace(/(.)\1+/g, '$1');
+}
+
+export function spellingKey(token) {
+  return squeezeRepeats(token).replace(/[AEIOU]/g, '');
+}
+
+export function familyKey(parsed) {
+  return articleTokens(parsed).map((token) => spellingKey(token)).join(' ');
+}
+
+function articleTokens(parsed) {
+  return parsed.baseTokens.filter((token) => !/^\d+$/.test(token));
+}
+
+const COLOR_BY_SPELLING = new Map();
+for (const color of COLORS) {
+  const key = spellingKey(color);
+  if (!key) continue;
+  COLOR_BY_SPELLING.set(key, COLOR_BY_SPELLING.has(key) ? '' : color);
 }
 
 function isAbbreviation(shorter, longer) {
@@ -109,7 +136,10 @@ export function parseSku(raw) {
   while (tokens.length > 1 && (/^0\d+$/.test(tokens[tokens.length - 1]) || /^\d{3,4}$/.test(tokens[tokens.length - 1]))) {
     tokens.pop();
   }
-  tokens = tokens.map((token) => MATCH_CANON[stripGluedCode(token)] || stripGluedCode(token));
+  tokens = tokens.flatMap((token) => {
+    const canon = MATCH_CANON[stripGluedCode(token)] || stripGluedCode(token);
+    return splitGluedColors(canon);
+  });
 
   const colors = [];
   const sizes = [];
@@ -139,6 +169,7 @@ export function parseSku(raw) {
       i += 1;
       continue;
     }
+    if (TONE_WORDS.has(token)) continue;
     if (SIZE_WORDS.has(token)) {
       if (next && isKnownSize(next)) {
         sizes.push(normalizeSize(next));
@@ -146,8 +177,8 @@ export function parseSku(raw) {
       }
       continue;
     }
-    if (COLORS.has(token)) {
-      pushUnique(colors, token);
+    if (COLORS.has(token) || colorBySpelling(token)) {
+      pushUnique(colors, COLORS.has(token) ? token : colorBySpelling(token));
       continue;
     }
     if (EXACT_SIZES.has(token)) {
@@ -166,6 +197,28 @@ export function parseSku(raw) {
   }
 
   return { original, colors, sizes, models, baseTokens };
+}
+
+const TONE_WORDS = new Set(['LIGHT', 'DARK']);
+const COLOR_SUFFIXES = [...COLORS].sort((a, b) => b.length - a.length);
+
+function splitGluedColors(token) {
+  const pieces = [];
+  let rest = token;
+  for (let guard = 0; guard < 4 && rest.length > 3; guard += 1) {
+    const color = COLOR_SUFFIXES.find((word) => rest.endsWith(word) && rest.length - word.length >= 3);
+    const tone = [...TONE_WORDS].find((word) => rest.endsWith(word) && rest.length - word.length >= 3);
+    const suffix = color || tone;
+    if (!suffix) break;
+    pieces.unshift(suffix);
+    rest = rest.slice(0, -suffix.length);
+  }
+  if (!pieces.length || rest.length < 3) return [token];
+  return [rest, ...pieces];
+}
+
+function colorBySpelling(token) {
+  return COLOR_BY_SPELLING.get(spellingKey(token)) || '';
 }
 
 function stripGluedCode(token) {

@@ -6,16 +6,14 @@ export function buildSummary({ fileName, pageCount, files }) {
     `Source: ${fileName || 'labels.pdf'}`,
     `Labels: ${pageCount}`,
     '',
-    'Product\tFile\tLabels\tVerified',
+    'File\tLabels\tVerified',
   ];
   for (const file of files) {
-    lines.push([
-      file.masterName,
-      file.name,
-      file.labels,
-      file.verified ? 'yes' : 'no',
-    ].join('\t'));
+    lines.push([file.name, file.labels, file.verified ? 'yes' : 'no'].join('\t'));
     if (file.error) lines.push(`Error\t${file.error}`);
+    for (const section of file.sections || []) {
+      lines.push(`  ${section.masterName}\tpages ${section.startPage}-${section.endPage}\t${section.labels}`);
+    }
   }
   lines.push('');
   lines.push('Pages were copied from the original PDF. Labels were not redrawn.');

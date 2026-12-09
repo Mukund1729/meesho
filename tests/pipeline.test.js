@@ -6,7 +6,7 @@ import { DEMO_SPECS } from '../src/lib/demo/demoSpecs.js';
 import { extractAllPages } from '../src/lib/pdf/extractText.js';
 import { extractSku } from '../src/lib/sku/extractor.js';
 import { clusterSkus } from '../src/lib/sku/matcher.js';
-import { generateOutputs, partitionReady } from '../src/lib/pdf/generate.js';
+import { generateOutputs, partitionReady, printPlan } from '../src/lib/pdf/generate.js';
 import { approveAll } from '../src/lib/grouping/actions.js';
 import { buildSummary, zipPdfs } from '../src/lib/export/zip.js';
 import { validatePdf } from '../src/lib/pdf/validate.js';
@@ -47,20 +47,20 @@ describe('PDF text extraction and original page copy', () => {
       sku: extractSku(page.text).sku,
     })));
     const { files } = await generateOutputs(bytes, grouped.groups, grouped.unidentified, { preserveOrder: false });
-    const brown = files.find((file) => file.masterName === 'FURR BROWN');
-    const red = files.find((file) => file.masterName === 'STRONG RED');
-    expect(brown.verified).toBe(true);
-    expect(red.verified).toBe(true);
+    expect(files).toHaveLength(1);
+    expect(files[0].verified).toBe(true);
+    const plan = printPlan(grouped.groups, grouped.unidentified, false);
+    const redSection = plan.sections.find((section) => section.masterName === 'STRONG RED');
+    const copied = await PDFDocument.load(files[0].bytes);
+    expect(copied.getPageCount()).toBe(3);
+    const redPage = copied.getPage(redSection.startPage - 1);
+    expect(redPage.getSize().width).toBeCloseTo(source.getPage(1).getSize().width, 2);
+    expect(redPage.getSize().height).toBeCloseTo(source.getPage(1).getSize().height, 2);
+    expect(redPage.getRotation().angle).toBe(source.getPage(1).getRotation().angle);
 
-    const copied = await PDFDocument.load(red.bytes);
-    expect(copied.getPageCount()).toBe(1);
-    expect(copied.getPage(0).getSize().width).toBeCloseTo(source.getPage(1).getSize().width, 2);
-    expect(copied.getPage(0).getSize().height).toBeCloseTo(source.getPage(1).getSize().height, 2);
-    expect(copied.getPage(0).getRotation().angle).toBe(source.getPage(1).getRotation().angle);
-
-    const copiedText = await textOf(red.bytes);
-    expect(extractSku(copiedText[0].text).sku).toBe('STRONG RED 010');
-    expect(extractSku(copiedText[0].text).sku).toBe(extractSku(sourcePages[1].text).sku);
+    const copiedText = await textOf(files[0].bytes);
+    expect(extractSku(copiedText[redSection.startPage - 1].text).sku).toBe('STRONG RED 010');
+    expect(extractSku(copiedText[redSection.startPage - 1].text).sku).toBe(extractSku(sourcePages[1].text).sku);
   });
 
   it('builds a zip whose PDF page counts match the groups', async () => {
@@ -78,12 +78,15 @@ describe('PDF text extraction and original page copy', () => {
     expect(files.every((file) => file.verified)).toBe(true);
     const blob = await zipPdfs(files, buildSummary({ fileName: 'demo.pdf', pageCount: pages.length, files }));
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-    const names = Object.keys(zip.files).filter((name) => name.endsWith('.pdf')).sort();
-    expect(names).toContain('FURR_BROWN.pdf');
-    expect(names).toContain('STRONG_RED.pdf');
-    expect(names).toContain('Unidentified.pdf');
-    const brownBytes = await zip.file('FURR_BROWN.pdf').async('uint8array');
-    expect(await PDFDocument.load(brownBytes).then((doc) => doc.getPageCount())).toBe(3);
+    const names = Object.keys(zip.files).filter((name) => name.endsWith('.pdf'));
+    expect(names).toEqual(['labels-in-order.pdf']);
+    const printBytes = await zip.file('labels-in-order.pdf').async('uint8array');
+    const printDoc = await PDFDocument.load(printBytes);
+    expect(printDoc.getPageCount()).toBe(DEMO_SPECS.length);
+    const printText = await textOf(printBytes);
+    const brownAt = printText.map((page, index) => (/BROWN|BRWN/.test(extractSku(page.text).sku || '') ? index : -1)).filter((index) => index >= 0);
+    expect(brownAt).toHaveLength(3);
+    expect(brownAt[2] - brownAt[0]).toBe(2);
   });
 
   it('sorts and copies a 1000-page label file', async () => {
@@ -122,12 +125,13 @@ describe('PDF text extraction and original page copy', () => {
     expect(clustered.groups).toHaveLength(20);
     expect(clustered.groups.every((group) => group.members.length === 50 && group.approved)).toBe(true);
     const { files } = await generateOutputs(bytes, clustered.groups, []);
-    expect(files).toHaveLength(20);
-    expect(files.reduce((sum, file) => sum + file.pages, 0)).toBe(1000);
-    expect(files.every((file) => file.verified)).toBe(true);
+    expect(files).toHaveLength(1);
+    expect(files[0].pages).toBe(1000);
+    expect(files[0].sections).toHaveLength(20);
+    expect(files[0].verified).toBe(true);
     const blob = await zipPdfs(files, buildSummary({ fileName: 'bulk.pdf', pageCount: 1000, files }));
     const zip = await JSZip.loadAsync(await blob.arrayBuffer());
-    expect(Object.keys(zip.files).filter((name) => name.endsWith('.pdf'))).toHaveLength(20);
+    expect(Object.keys(zip.files).filter((name) => name.endsWith('.pdf'))).toEqual(['labels-in-order.pdf']);
     expect(Date.now() - started).toBeLessThan(120000);
   });
 
