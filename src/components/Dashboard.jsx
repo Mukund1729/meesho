@@ -11,9 +11,10 @@ export function Dashboard() {
   const busy = ['validating', 'extracting', 'ocr', 'matching'].includes(state.phase);
   const [dragOver, setDragOver] = useState(false);
 
-  function takeFile(file) {
-    if (!file) return;
-    job.selectFile(file);
+  function takeFiles(list) {
+    const files = [...(list || [])].filter(Boolean);
+    if (!files.length) return;
+    job.selectFiles(files);
   }
 
   return (
@@ -50,21 +51,22 @@ export function Dashboard() {
             onDrop={(event) => {
               event.preventDefault();
               setDragOver(false);
-              takeFile(event.dataTransfer.files?.[0]);
+              takeFiles(event.dataTransfer.files);
             }}
           >
             <input
               className="sr-only"
               type="file"
               accept="application/pdf,.pdf"
+              multiple
               onChange={(event) => {
-                takeFile(event.target.files?.[0]);
+                takeFiles(event.target.files);
                 event.target.value = '';
               }}
             />
-            <p className="text-lg font-semibold">Drop a Meesho label PDF</p>
-            <p className="mt-2 text-sm text-stone-600">One shipping label per page. A thousand pages is supported.</p>
-            <span className="btn btn-primary mt-5">Choose PDF</span>
+            <p className="text-lg font-semibold">Drop one or more Meesho label PDFs</p>
+            <p className="mt-2 text-sm text-stone-600">Two accounts can be sorted together. One shipping label per page.</p>
+            <span className="btn btn-primary mt-5">Choose PDFs</span>
           </label>
 
           {state.info ? (
@@ -73,7 +75,15 @@ export function Dashboard() {
                 <p className="font-semibold">{state.info.name}</p>
                 <p className="mt-1 font-mono text-xs text-stone-500">
                   {formatBytes(state.info.size)} · {plural(state.info.pageCount, 'page')}
+                  {state.info.sources?.length > 1 ? ` · ${plural(state.info.sources.length, 'PDF')}` : ''}
                 </p>
+                {state.info.sources?.length > 1 ? (
+                  <ul className="mt-2 text-sm text-stone-600">
+                    {state.info.sources.map((source) => (
+                      <li key={source.name}>{source.name} · {plural(source.pageCount, 'page')}</li>
+                    ))}
+                  </ul>
+                ) : null}
                 {state.info.warning ? <p className="mt-2 text-sm text-clay">{state.info.warning}</p> : null}
               </div>
               <button

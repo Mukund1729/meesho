@@ -28,6 +28,7 @@ import {
 import { buildSummary, zipPdfs } from '../lib/export/zip.js';
 import { generateOutputs, partitionReady } from '../lib/pdf/generate.js';
 import { validatePdf } from '../lib/pdf/validate.js';
+import { mergePdfBytes } from '../lib/pdf/merge.js';
 import { needsOcr } from '../lib/pdf/needsOcr.js';
 import { extractSku, isJunkSku } from '../lib/sku/extractor.js';
 import { clusterSkus, reassignSku } from '../lib/sku/matcher.js';
@@ -116,13 +117,14 @@ export function JobProvider({ children }) {
     if (current.zipUrl) URL.revokeObjectURL(current.zipUrl);
   }
 
-  async function selectFile(file) {
+  async function selectFiles(fileList) {
+    const picked = [...(fileList || [])].filter(Boolean);
     cancelRef.current = true;
     revokeOutputs();
     patch({
       phase: 'validating',
       view: 'dashboard',
-      file,
+      file: null,
       info: null,
       error: '',
       warning: '',
@@ -133,17 +135,44 @@ export function JobProvider({ children }) {
       outputs: [],
       zipUrl: '',
       previewPage: 1,
-      progress: { current: 0, total: 0, message: 'Checking the PDF' },
+      progress: { current: 0, total: picked.length, message: 'Checking the PDFs' },
     });
+    if (!picked.length) {
+      patch({ phase: 'idle', progress: { current: 0, total: 0, message: '' } });
+      return;
+    }
     try {
-      const info = await validatePdf(await file.arrayBuffer());
+      const sources = [];
+      for (const pickedFile of picked) {
+        const bytes = new Uint8Array(await pickedFile.arrayBuffer());
+        const info = await validatePdf(bytes);
+        sources.push({
+          name: pickedFile.name,
+          size: pickedFile.size,
+          pageCount: info.pageCount,
+          bytes,
+        });
+      }
+      const merged = sources.length === 1 ? sources[0].bytes : await mergePdfBytes(sources.map((source) => source.bytes));
+      const pageCount = sources.reduce((sum, source) => sum + source.pageCount, 0);
+      const size = sources.reduce((sum, source) => sum + source.size, 0);
+      const name = sources.length === 1
+        ? sources[0].name
+        : `${sources.length} Meesho accounts.pdf`;
+      const file = new File([merged], name, { type: 'application/pdf' });
       patch({
         phase: 'ready',
+        file,
         info: {
-          name: file.name,
-          size: file.size,
-          pageCount: info.pageCount,
-          warning: file.size > LARGE_PDF_BYTES
+          name,
+          size,
+          pageCount,
+          sources: sources.map(({ name: sourceName, size: sourceSize, pageCount: sourcePages }) => ({
+            name: sourceName,
+            size: sourceSize,
+            pageCount: sourcePages,
+          })),
+          warning: size > LARGE_PDF_BYTES
             ? 'This is a large PDF. Keep this tab open while it sorts.'
             : '',
         },
@@ -158,6 +187,10 @@ export function JobProvider({ children }) {
         progress: { current: 0, total: 0, message: '' },
       });
     }
+  }
+
+  async function selectFile(file) {
+    await selectFiles(file ? [file] : []);
   }
 
   async function loadDemo() {
@@ -425,6 +458,7 @@ export function JobProvider({ children }) {
     stats,
     readiness: partitionReady(state.groups, state.unidentified, state.pages.length || null),
     selectFile,
+    selectFiles,
     loadDemo,
     startProcessing,
     cancelProcessing,

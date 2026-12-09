@@ -3,12 +3,14 @@ import { plural } from '../lib/format.js';
 import { validatePdf } from '../lib/pdf/validate.js';
 import { extractPdfFile } from '../lib/pdf/runExtract.js';
 import { buildPartnerPdfs } from '../lib/courier/split.js';
+import { mergePdfBytes } from '../lib/pdf/merge.js';
 import { ProgressPanel } from './ProgressPanel.jsx';
 import { Alert } from './ui.jsx';
 
 export function CouriersView() {
   const [dragOver, setDragOver] = useState(false);
   const [fileName, setFileName] = useState('');
+  const [sources, setSources] = useState([]);
   const [phase, setPhase] = useState('idle');
   const [progress, setProgress] = useState({ current: 0, total: 0, message: '' });
   const [error, setError] = useState('');
@@ -27,18 +29,26 @@ export function CouriersView() {
     setFiles(next);
   }
 
-  async function takeFile(file) {
-    if (!file) return;
+  async function takeFiles(list) {
+    const picked = [...(list || [])].filter(Boolean);
+    if (!picked.length) return;
     cancelRef.current = false;
     setError('');
     setOther([]);
+    setSources(picked.map((file) => file.name));
     remember([]);
-    setFileName(file.name);
+    setFileName(picked.length === 1 ? picked[0].name : `${picked.length} PDFs`);
     setPhase('reading');
-    setProgress({ current: 0, total: 0, message: 'Checking the PDF' });
+    setProgress({ current: 0, total: picked.length, message: 'Checking the PDFs' });
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      await validatePdf(bytes);
+      const parts = [];
+      for (const pickedFile of picked) {
+        const bytes = new Uint8Array(await pickedFile.arrayBuffer());
+        await validatePdf(bytes);
+        parts.push(bytes);
+      }
+      const merged = picked.length === 1 ? parts[0] : await mergePdfBytes(parts);
+      const file = new File([merged], 'labels.pdf', { type: 'application/pdf' });
       const pages = await extractPdfFile(file, {
         shouldCancel: () => cancelRef.current,
         onProgress: (update) => setProgress({
@@ -52,7 +62,7 @@ export function CouriersView() {
         return;
       }
       setProgress({ current: 1, total: 1, message: 'Copying original pages' });
-      const result = await buildPartnerPdfs(bytes, pages);
+      const result = await buildPartnerPdfs(merged, pages);
       remember(result.files.map((item) => ({
         ...item,
         bytes: undefined,
@@ -72,7 +82,7 @@ export function CouriersView() {
         <p className="font-mono text-xs uppercase tracking-[0.16em] text-stone-500">Delivery partners</p>
         <h2 className="mt-1 text-3xl font-semibold tracking-tight">Xpressbees and Delhivery</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-600">
-          This page is separate from the sorting desk. Drop a label PDF and get two files: one with every Xpressbees page, one with every Delhivery page. The labels are copied as printed.
+          This page is separate from the sorting desk. Drop one or more label PDFs. They are joined first, then split into one Xpressbees file and one Delhivery file. The labels are copied as printed.
         </p>
       </header>
 
@@ -97,26 +107,32 @@ export function CouriersView() {
         onDrop={(event) => {
           event.preventDefault();
           setDragOver(false);
-          takeFile(event.dataTransfer.files?.[0]);
+          takeFiles(event.dataTransfer.files);
         }}
       >
         <input
           className="sr-only"
           type="file"
           accept="application/pdf,.pdf"
+          multiple
           onChange={(event) => {
-            takeFile(event.target.files?.[0]);
+            takeFiles(event.target.files);
             event.target.value = '';
           }}
         />
-        <p className="text-lg font-semibold">Drop the label PDF</p>
-        <p className="mt-2 text-sm text-stone-600">One shipping label per page. Courier name is read from the label.</p>
-        <span className="btn btn-primary mt-5">Choose PDF</span>
+        <p className="text-lg font-semibold">Drop one or more label PDFs</p>
+        <p className="mt-2 text-sm text-stone-600">Two accounts are merged, then split by courier.</p>
+        <span className="btn btn-primary mt-5">Choose PDFs</span>
       </label>
 
       {phase === 'ready' ? (
         <section className="flex flex-col gap-3">
           <p className="text-sm text-stone-600">{fileName}</p>
+          {sources.length > 1 ? (
+            <ul className="text-sm text-stone-600">
+              {sources.map((name) => <li key={name}>{name}</li>)}
+            </ul>
+          ) : null}
           {files.map((item) => (
             <article key={item.id} className="panel flex flex-wrap items-center justify-between gap-3 p-4">
               <div>

@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { assignPartners, buildPartnerPdfs, detectPartner } from '../src/lib/courier/split.js';
+import { mergePdfBytes } from '../src/lib/pdf/merge.js';
 
 async function labelPdf(lines) {
   const doc = await PDFDocument.create();
@@ -38,5 +39,19 @@ describe('delivery partner split', () => {
     expect(delhivery.verified).toBe(true);
     const copied = await PDFDocument.load(delhivery.bytes);
     expect(copied.getPageCount()).toBe(2);
+  });
+
+  it('merges two account PDFs before splitting by courier', async () => {
+    const first = await labelPdf(['Delhivery']);
+    const second = await labelPdf(['Xpressbees', 'Delhivery']);
+    const merged = await mergePdfBytes([first, second]);
+    const pages = [
+      { pageIndex: 0, text: 'Delhivery' },
+      { pageIndex: 1, text: 'Xpressbees' },
+      { pageIndex: 2, text: 'Delhivery' },
+    ];
+    const { files } = await buildPartnerPdfs(merged, pages);
+    expect(files.find((file) => file.id === 'delhivery').labels).toBe(2);
+    expect(files.find((file) => file.id === 'xpressbees').labels).toBe(1);
   });
 });
