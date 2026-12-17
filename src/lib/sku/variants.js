@@ -15,6 +15,7 @@ const MATCH_CANON = {
   WHT: 'WHITE',
   GRY: 'GRAY',
   GREY: 'GRAY',
+  GREP: 'GRAY',
   GRN: 'GREEN',
   BLU: 'BLUE',
   ORG: 'ORANGE',
@@ -177,8 +178,13 @@ export function parseSku(raw) {
       }
       continue;
     }
-    if (COLORS.has(token) || colorBySpelling(token)) {
-      pushUnique(colors, COLORS.has(token) ? token : colorBySpelling(token));
+    const color = resolveColor(token);
+    if (color) {
+      pushUnique(colors, color);
+      continue;
+    }
+    if (isHappy(token)) {
+      baseTokens.push('FURR');
       continue;
     }
     if (EXACT_SIZES.has(token)) {
@@ -196,7 +202,7 @@ export function parseSku(raw) {
     baseTokens.push(token);
   }
 
-  return { original, colors, sizes, models, baseTokens };
+  return { original, colors: normalizeContextColors(baseTokens, colors), sizes, models, baseTokens };
 }
 
 const TONE_WORDS = new Set(['LIGHT', 'DARK']);
@@ -206,19 +212,82 @@ function splitGluedColors(token) {
   const pieces = [];
   let rest = token;
   for (let guard = 0; guard < 4 && rest.length > 3; guard += 1) {
-    const color = COLOR_SUFFIXES.find((word) => rest.endsWith(word) && rest.length - word.length >= 3);
-    const tone = [...TONE_WORDS].find((word) => rest.endsWith(word) && rest.length - word.length >= 3);
-    const suffix = color || tone;
-    if (!suffix) break;
-    pieces.unshift(suffix);
-    rest = rest.slice(0, -suffix.length);
+    const peeled = peelSuffix(rest);
+    if (!peeled) break;
+    pieces.unshift(peeled.canon);
+    rest = rest.slice(0, -peeled.rawLength);
   }
   if (!pieces.length || rest.length < 3) return [token];
   return [rest, ...pieces];
 }
 
+function peelSuffix(token) {
+  const color = COLOR_SUFFIXES.find((word) => token.endsWith(word) && token.length - word.length >= 3);
+  if (color) return { canon: color, rawLength: color.length };
+  const tone = [...TONE_WORDS].find((word) => token.endsWith(word) && token.length - word.length >= 3);
+  if (tone) return { canon: tone, rawLength: tone.length };
+  const max = Math.min(12, token.length - 3);
+  for (let len = max; len >= 4; len -= 1) {
+    const suffix = token.slice(-len);
+    const canon = resolveColor(suffix);
+    if (!canon) continue;
+    return { canon, rawLength: len };
+  }
+  return null;
+}
+
+function resolveColor(token) {
+  if (MATCH_CANON[token] && COLORS.has(MATCH_CANON[token])) return MATCH_CANON[token];
+  if (COLORS.has(token)) return token;
+  const byKey = colorBySpelling(token);
+  if (byKey) return byKey;
+  return colorByExtraLetter(token);
+}
+
 function colorBySpelling(token) {
   return COLOR_BY_SPELLING.get(spellingKey(token)) || '';
+}
+
+function colorByExtraLetter(token) {
+  if (token.length < 4) return '';
+  const key = spellingKey(token);
+  if (key.length < 3) return '';
+  const hits = new Set();
+  for (let i = 0; i < key.length; i += 1) {
+    const shorter = key.slice(0, i) + key.slice(i + 1);
+    const color = COLOR_BY_SPELLING.get(shorter);
+    if (color && Math.abs(token.length - color.length) <= 2) hits.add(color);
+  }
+  return hits.size === 1 ? [...hits][0] : '';
+}
+
+function isHappy(token) {
+  return token === 'HAPPY' || (token.length >= 4 && token.length <= 6 && spellingKey(token) === spellingKey('HAPPY'));
+}
+
+function isCarpet(baseTokens) {
+  const carpet = spellingKey('CARPET');
+  return baseTokens.some((token) => spellingKey(token) === carpet);
+}
+
+function normalizeContextColors(baseTokens, colors) {
+  if (!isCarpet(baseTokens)) return colors;
+  const mapped = [];
+  for (const color of colors) pushUnique(mapped, color === 'PURPLE' ? 'PINK' : color);
+  return mapped;
+}
+
+export function isCarpetToken(token) {
+  return spellingKey(String(token || '').toUpperCase()) === spellingKey('CARPET');
+}
+
+export function rewriteDisplayToken(token, carpet) {
+  const upper = String(token || '').toUpperCase();
+  if (isHappy(upper)) return 'FURR';
+  if (carpet && (upper === 'PURPLE' || upper === 'PINK' || resolveColor(upper) === 'PURPLE')) return 'PINK';
+  const color = resolveColor(upper);
+  if (color && color !== upper) return color;
+  return token;
 }
 
 function stripGluedCode(token) {

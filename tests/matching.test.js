@@ -126,6 +126,38 @@ describe('spelling and variant protection', () => {
     expect(scoreToken('CARPET', 'FURR')).toBe(0);
   });
 
+  it('treats grey spellings, happy and furr, and carpet pink or purple as the same', () => {
+    const result = clusterSkus(pagesFrom([
+      'HAPPY BLACK IND-5',
+      'FURR BLOACK IND-5',
+      'FUR BLACK IND-5',
+      'FUR GREY IND-3',
+      'FUR GRAY IND-3',
+      'FUR GREP IND-3',
+      'BOWGREP IND-4',
+      'BOW GRAY IND-4',
+      'CARPET PINK IND-6',
+      'CARPET PURPLE IND-6',
+      'BOW PINK IND-6',
+      'BOW PURPLE IND-6',
+      'FURR BROWN IND-5',
+    ]));
+    const plan = printPlan(result.groups, result.unidentified);
+    expect(plan.sections.map((section) => section.masterName)).toEqual([
+      'BOW GRAY IND-4',
+      'BOW PINK IND-6',
+      'BOW PURPLE IND-6',
+      'CARPET PINK IND-6',
+      'FURR BLACK IND-5',
+      'FURR BROWN IND-5',
+      'FUR GRAY IND-3',
+    ]);
+    expect(result.groups.find((group) => group.masterName === 'FURR BLACK IND-5').members).toHaveLength(3);
+    expect(result.groups.find((group) => group.masterName === 'FUR GRAY IND-3').members).toHaveLength(3);
+    expect(result.groups.find((group) => group.masterName === 'CARPET PINK IND-6').members).toHaveLength(2);
+    expect(result.groups.filter((group) => group.masterName.startsWith('BOW P'))).toHaveLength(2);
+  });
+
   it('treats spacing and light or dark as the same colour', () => {
     const result = clusterSkus(pagesFrom([
       'BOW GREEN IND-4',

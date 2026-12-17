@@ -2,7 +2,7 @@ import Fuse from 'fuse.js';
 import { DEFAULT_SETTINGS } from '../constants.js';
 import { createId } from '../id.js';
 import { completeness, normalizeSkuKey, soften, stripSuffixDisplay } from './normalize.js';
-import { compareParsed, parseSku, prettifyMaster } from './variants.js';
+import { compareParsed, isCarpetToken, parseSku, prettifyMaster, rewriteDisplayToken } from './variants.js';
 
 export function fuseSimilarity(query, choices) {
   if (!query || !choices.length) return [];
@@ -22,9 +22,12 @@ export function fuseSimilarity(query, choices) {
 }
 
 export function proposedName(sku) {
-  return prettifyMaster(stripSuffixDisplay(soften(sku)))
+  const pretty = prettifyMaster(stripSuffixDisplay(soften(sku)))
     .replace(/\b([A-Za-z]{3,})\d+\b/g, '$1')
     .replace(/\b(IND|UK|US|EU) (\d{1,2})\b/g, '$1-$2');
+  const tokens = pretty.split(/\s+/).filter(Boolean);
+  const carpet = tokens.some((token) => isCarpetToken(token));
+  return tokens.map((token) => rewriteDisplayToken(token, carpet)).join(' ');
 }
 
 export function chooseBestDisplay(skus) {
