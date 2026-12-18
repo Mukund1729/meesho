@@ -68,6 +68,29 @@ async function verifyCount(bytes, expected) {
   return doc.getPageCount() === expected;
 }
 
+function compareSize(left, right) {
+  const a = sizeParts(left);
+  const b = sizeParts(right);
+  const count = Math.max(a.length, b.length);
+  for (let i = 0; i < count; i += 1) {
+    const partA = a[i] || { system: '', number: -1, name: '' };
+    const partB = b[i] || { system: '', number: -1, name: '' };
+    if (partA.system !== partB.system) return partA.system.localeCompare(partB.system);
+    if (partA.number !== partB.number) return partA.number - partB.number;
+    if (partA.name !== partB.name) return partA.name.localeCompare(partB.name);
+  }
+  return 0;
+}
+
+function sizeParts(size) {
+  return String(size || '').split(/\s+/).filter(Boolean).map((part) => {
+    const labeled = part.match(/^(IND|UK|US|EU)-(\d{1,2})$/);
+    if (labeled) return { system: labeled[1], number: Number(labeled[2]), name: '' };
+    if (/^\d+$/.test(part)) return { system: '#', number: Number(part), name: '' };
+    return { system: 'Z', number: 0, name: part };
+  });
+}
+
 function labelOrder(member) {
   const parsed = parseSku(member.sku);
   const article = parsed.baseTokens.filter((token) => !/^\d+$/.test(token)).join(' ');
@@ -87,7 +110,7 @@ export function printPlan(groups, unidentified, preserveOrder = true) {
   const labels = mergeApproved(groups).flatMap((group) => group.members.map(labelOrder));
   labels.sort((a, b) => a.family.localeCompare(b.family)
     || a.color.localeCompare(b.color)
-    || a.size.localeCompare(b.size)
+    || compareSize(a.size, b.size)
     || (preserveOrder ? a.pageIndex - b.pageIndex : a.sku.localeCompare(b.sku) || a.pageIndex - b.pageIndex));
 
   const sections = [];

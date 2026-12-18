@@ -64,6 +64,22 @@ AWB 159384756201
     expect(found.sku).toBe('FUR BROWN M');
   });
 
+  it('keeps the SKU colour when the colour column names a different one', () => {
+    const grey = extractSku('SKU Size Qty Color Order No.\nCARPET GRAY IND-10 1 Brown 332185318844697989_1');
+    const plain = extractSku('SKU: CARPET IND-7\nColor: Brown');
+    const same = extractSku('SKU: CARPET GREY IND-8\nColor: Grey');
+    expect(grey.sku).toBe('CARPET GRAY IND-10');
+    expect(plain.sku).toBe('CARPET IND-7 Brown');
+    expect(same.sku).toBe('CARPET GREY IND-8');
+    const result = clusterSkus(pagesFrom([
+      grey.sku,
+      'CARPET GRAY IND-10',
+      plain.sku,
+    ]));
+    expect(result.groups.find((group) => group.masterName === 'CARPET GRAY IND-10').members).toHaveLength(2);
+    expect(result.groups.find((group) => group.masterName === 'CARPET IND-7 Brown').members).toHaveLength(1);
+  });
+
   it('reads a Meesho SKU table without the order number', () => {
     const found = extractSku('Product Details\nSKU Size Qty Color Order No.\nFur black11 IND-5 1 Black 332185318844697989_1');
     expect(found.sku).toBe('Fur black11 IND-5 Black');
@@ -88,7 +104,7 @@ AWB 159384756201
       'bowbrown IND-3 Brown',
       'bowbrown IND-6 Black',
       'bowbrown IND-7 Brown',
-      'bowwhite IND-3 Cream',
+      'bowwhite IND-3',
     ]);
     const brown = result.groups.find((group) => group.masterName === 'bowbrown IND-7 Brown');
     expect(brown.members).toHaveLength(2);
@@ -97,7 +113,7 @@ AWB 159384756201
       'bowbrown32 IND-7 Brown',
     ]);
     expect(result.groups.find((group) => group.masterName === 'Furr black IND-5 Black').members).toHaveLength(2);
-    expect(result.groups.find((group) => group.masterName === 'bowwhite IND-3 Cream').members).toHaveLength(2);
+    expect(result.groups.find((group) => group.masterName === 'bowwhite IND-3').members).toHaveLength(2);
   });
 
   it('groups FURR and FUR from label text and keeps sizes apart', () => {
@@ -156,6 +172,39 @@ describe('spelling and variant protection', () => {
     expect(result.groups.find((group) => group.masterName === 'FUR GRAY IND-3').members).toHaveLength(3);
     expect(result.groups.find((group) => group.masterName === 'CARPET PINK IND-6').members).toHaveLength(2);
     expect(result.groups.filter((group) => group.masterName.startsWith('BOW P'))).toHaveLength(2);
+  });
+
+  it('prints carpet brown before grey and sizes from 7 to 10', () => {
+    const result = clusterSkus(pagesFrom([
+      'CARP GRAY IND-10',
+      'CARPET BROWN IND-10',
+      'CARPET BROWN IND-7',
+      'CARPET BROWN IND-8',
+      'CARPET BROWN IND-9',
+      'CARPET BROWN MULTI IND-7',
+      'CARPET GRAY IND-10',
+      'CARPET GRAY IND-7',
+      'CARPET GRAY IND-8',
+      'CARPET GRAY IND-9',
+      'CARPET GRAY BROWN IND-10',
+      'CARPET GRAY BROWN IND-7',
+    ]));
+    const plan = printPlan(result.groups, result.unidentified);
+    expect(plan.sections.map((section) => section.masterName)).toEqual([
+      'CARPET BROWN IND-7',
+      'CARPET BROWN IND-8',
+      'CARPET BROWN IND-9',
+      'CARPET BROWN IND-10',
+      'CARPET BROWN MULTI IND-7',
+      'CARPET GRAY IND-7',
+      'CARPET GRAY IND-8',
+      'CARPET GRAY IND-9',
+      'CARPET GRAY IND-10',
+      'CARPET GRAY BROWN IND-7',
+      'CARPET GRAY BROWN IND-10',
+    ]);
+    const grayTen = result.groups.find((group) => group.masterName === 'CARPET GRAY IND-10');
+    expect(grayTen.members.map((member) => member.sku).sort()).toEqual(['CARP GRAY IND-10', 'CARPET GRAY IND-10']);
   });
 
   it('treats spacing and light or dark as the same colour', () => {

@@ -1,4 +1,5 @@
 import { DEFAULT_LABELS } from '../constants.js';
+import { parseSku } from './variants.js';
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -128,7 +129,16 @@ function parseColumnRow(line) {
   if (!hadOrder && !size) return '';
   if (!sku || isJunkSku(sku)) return '';
   const color = /^[A-Za-z]{3,}$/.test(colorToken) && !/^(ind|uk|us|eu)$/i.test(colorToken) ? colorToken : '';
-  return [sku, size, color].filter(Boolean).join(' ');
+  const keptColor = color && !ignoreColorField(sku, color) ? color : '';
+  return [sku, size, keptColor].filter(Boolean).join(' ');
+}
+
+function ignoreColorField(sku, color) {
+  const named = parseSku(sku).colors;
+  if (!named.length) return false;
+  const incoming = parseSku(String(color)).colors;
+  if (!incoming.length) return true;
+  return incoming.some((item) => !named.includes(item));
 }
 
 function takeFollowingProduct(lines, start, labels, minLength, maxLength) {
@@ -188,7 +198,7 @@ function withNearbyTraits(sku, lines) {
     if (!color) color = traitOnLine(lines[index], 'color') || bareTrait(lines, index, 'color');
   }
   let result = sku;
-  if (color && !containsToken(result, color)) result = `${result} ${color}`;
+  if (color && !containsToken(result, color) && !ignoreColorField(result, color)) result = `${result} ${color}`;
   if (size && !containsToken(result, size)) result = `${result} ${size}`;
   return result.replace(/\s+/g, ' ').trim();
 }

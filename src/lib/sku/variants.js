@@ -183,10 +183,6 @@ export function parseSku(raw) {
       pushUnique(colors, color);
       continue;
     }
-    if (isHappy(token)) {
-      baseTokens.push('FURR');
-      continue;
-    }
     if (EXACT_SIZES.has(token)) {
       sizes.push(normalizeSize(token));
       continue;
@@ -199,7 +195,7 @@ export function parseSku(raw) {
       sizes.push(token);
       continue;
     }
-    baseTokens.push(token);
+    baseTokens.push(canonArticle(token));
   }
 
   return { original, colors: normalizeContextColors(baseTokens, colors), sizes, models, baseTokens };
@@ -265,9 +261,20 @@ function isHappy(token) {
   return token === 'HAPPY' || (token.length >= 4 && token.length <= 6 && spellingKey(token) === spellingKey('HAPPY'));
 }
 
+function canonArticle(token) {
+  if (isHappy(token)) return 'FURR';
+  if (isCarpetWord(token)) return 'CARPET';
+  return token;
+}
+
+function isCarpetWord(token) {
+  if (!token) return false;
+  if (spellingKey(token) === spellingKey('CARPET')) return true;
+  return token.startsWith('CARP') && token.length <= 5 && spellingKey(token) === 'CRP';
+}
+
 function isCarpet(baseTokens) {
-  const carpet = spellingKey('CARPET');
-  return baseTokens.some((token) => spellingKey(token) === carpet);
+  return baseTokens.some((token) => isCarpetWord(token));
 }
 
 function normalizeContextColors(baseTokens, colors) {
@@ -278,12 +285,13 @@ function normalizeContextColors(baseTokens, colors) {
 }
 
 export function isCarpetToken(token) {
-  return spellingKey(String(token || '').toUpperCase()) === spellingKey('CARPET');
+  return isCarpetWord(String(token || '').toUpperCase());
 }
 
 export function rewriteDisplayToken(token, carpet) {
   const upper = String(token || '').toUpperCase();
   if (isHappy(upper)) return 'FURR';
+  if (isCarpetWord(upper) && upper !== 'CARPET') return 'CARPET';
   if (carpet && (upper === 'PURPLE' || upper === 'PINK' || resolveColor(upper) === 'PURPLE')) return 'PINK';
   const color = resolveColor(upper);
   if (color && color !== upper) return color;
