@@ -102,7 +102,7 @@ AWB 159384756201
       'Fur black IND-6 Black',
       'Furr black IND-5 Black',
       'bowbrown IND-3 Brown',
-      'bowbrown IND-6 Black',
+      'bowbrown IND-6',
       'bowbrown IND-7 Brown',
       'bowwhite IND-3',
     ]);
